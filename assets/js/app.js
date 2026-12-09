@@ -323,27 +323,33 @@
 
   /* ---------------- Sprachausgabe ---------------- */
 
+  // Nur Stimmen, die direkt auf dem Gerät laufen (localService). Online-Stimmen wie
+  // „Google UK English“ oder „Microsoft … Online“ schicken den Text an einen Server.
   function pickEnVoice() {
     if (!(`speechSynthesis` in window)) return null;
-    const voices = window.speechSynthesis.getVoices();
-    const en = voices.filter(function (v) { return /^en(-|_)/i.test(v.lang); });
+    const en = window.speechSynthesis.getVoices().filter(function (v) { return /^en(-|_)/i.test(v.lang) && v.localService; });
     if (!en.length) return null;
-    const preferred = en.find(function (v) { return /google uk english female|libby|sonia|samantha|daniel|kate|serena/i.test(v.name); });
-    return preferred || en[0];
+    const gb = en.filter(function (v) { return /^en(-|_)gb/i.test(v.lang); });
+    const pool = gb.length ? gb : en;
+    return pool.find(function (v) { return /hazel|george|susan|libby|sonia|daniel|kate|serena|zira|samantha/i.test(v.name); }) || pool[0];
   }
+  // Stimmenliste früh anstoßen – Chrome lädt sie erst beim ersten Abruf
+  if (`speechSynthesis` in window) { try { window.speechSynthesis.getVoices(); } catch (e) {} }
+  const NO_LOCAL_VOICE = `Auf diesem Gerät ist keine englische Stimme installiert – Vorlesen geht hier nicht.`;
 
   let activeSpeech = false;
 
   function speakEn(text, rate) {
     if (!(`speechSynthesis` in window)) { toast(`🔇`, `Dein Browser hat keine Sprachausgabe.`); return false; }
+    const v = pickEnVoice();
+    if (!v) { toast(`🔇`, NO_LOCAL_VOICE); return false; }
     try {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(String(text).replace(/\s+/g, ` `));
-      u.lang = `en-GB`;
+      u.lang = v.lang;
       u.rate = rate || 0.95;
       u.pitch = 1;
-      const v = pickEnVoice();
-      if (v) u.voice = v;
+      u.voice = v;
       window.speechSynthesis.speak(u);
       return true;
     } catch (e) {
@@ -357,16 +363,21 @@
       if (onEnd) onEnd();
       return false;
     }
+    const v = pickEnVoice();
+    if (!v) {
+      toast(`🔇`, NO_LOCAL_VOICE + ` Nutze das Transkript.`);
+      if (onEnd) onEnd();
+      return false;
+    }
     try {
       window.speechSynthesis.cancel();
       activeSpeech = true;
-      const v = pickEnVoice();
       lines.forEach(function (line, i) {
         const u = new SpeechSynthesisUtterance(line.text);
-        u.lang = `en-GB`;
+        u.lang = v.lang;
         u.rate = rate || 0.92;
         u.pitch = /^(Mia|Ben|Lily|Interviewer)/.test(line.who) ? (i % 2 ? 0.9 : 1.08) : 1;
-        if (v) u.voice = v;
+        u.voice = v;
         if (i === lines.length - 1) {
           u.onend = function () { activeSpeech = false; if (onEnd) onEnd(); };
           u.onerror = function () { activeSpeech = false; if (onEnd) onEnd(); };
